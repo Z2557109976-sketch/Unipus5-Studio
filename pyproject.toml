@@ -1,0 +1,12 @@
+[project]
+name = "unipus5-studio"
+version = "0.1.0"
+description = "Lightweight async Playwright + PySide6 workbench for Unipus 5.0 (course-v3)"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "playwright>=1.48.0",
+    "openai>=1.40.0",
+    "edge-tts>=7.0.0",
+    "PySide6-Essentials>=6.8,<7",
+]

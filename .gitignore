@@ -1,0 +1,21 @@
+# Sensitive config & local browser/cover cache (NEVER commit)
+config.json
+.cache/
+
+# Python virtual environment & bytecode caches
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# PyInstaller build outputs
+build/
+dist/
+*.spec
+
+# OS & IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
