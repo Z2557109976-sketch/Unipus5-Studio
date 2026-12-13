@@ -1,11 +1,32 @@
 # Unipus5-Studio
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![PySide6](https://img.shields.io/badge/UI-PySide6%20%2F%20QML-41CD52?logo=qt&logoColor=white)
+![Playwright](https://img.shields.io/badge/Engine-Playwright%20Async-2EAD33)
+![License](https://img.shields.io/badge/License-MIT-blue)
+[![Releases](https://img.shields.io/github/v/release/Z2557109976-sketch/Unipus5-Studio?label=Download)](https://github.com/Z2557109976-sketch/Unipus5-Studio/releases)
+
 一款专为 **U校园 5.0（`ucloud.unipus.cn`）** 打造的 Windows 桌面端自动化辅助工作台。  
 基于 **Playwright（原生异步）+ OpenAI SDK + edge-tts + PySide6 / QML** 构建，旨在帮大家把时间花在刀刃上，减少网页端机械重复的点击与交互操作，提供流畅的辅助学习与自动化测试体验。
 
 > **免配置开箱即用**：已打包为独立的 Windows `.exe` 程序，**无需安装 Python 环境，也无需折腾任何第三方虚拟声卡驱动**，解压即用。
 
 > **测试说明与维护承诺**：目前本项目仅在《大学英语视听说》教材下完成了完整测试，非常欢迎大家使用自己的教材进行测试并通过 Issues 反馈适配问题。**本项目承诺持续维护至少四年**，长期跟进 U校园 5.0 的更新与修复。
+
+---
+
+## 界面预览
+
+| 深色模式主界面 | 浅色模式主界面 |
+| :---: | :---: |
+| ![深色模式主界面](assets/screenshot-main-dark.png) | ![浅色模式主界面](assets/screenshot-main-light.png) |
+
+<details>
+<summary>点击查看启动登录窗口预览</summary>
+
+![启动登录窗口](assets/screenshot-login.png)
+
+</details>
 
 ---
 
