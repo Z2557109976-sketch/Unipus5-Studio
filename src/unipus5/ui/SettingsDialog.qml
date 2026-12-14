@@ -7,7 +7,8 @@ ApplicationWindow {
     title: "Unipus5-Studio 设置"
     width: 640; height: 740
     minimumWidth: 520; minimumHeight: 520
-    color: Theme.canvas
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: "transparent"
     palette.window: Theme.surface
     palette.windowText: Theme.ink
 
@@ -17,8 +18,27 @@ ApplicationWindow {
     property int accuracyChoice: Number(dlg.cfg.target_accuracy || 100)
     readonly property var cfg: typeof studio !== "undefined" && studio && studio.state ? (studio.state.config || {}) : ({})
 
+    function chromeIconUrl(kind, hex) {
+        var body = ""
+        if (kind === "min") {
+            body = "<line x1='5' y1='12' x2='19' y2='12'/>"
+        } else if (kind === "max") {
+            body = "<rect x='5' y='5' width='14' height='14' rx='1.5'/>"
+        } else if (kind === "restore") {
+            body = "<rect x='4' y='8' width='12' height='12' rx='1.5'/><path d='M8 8V5.5A1.5 1.5 0 0 1 9.5 4H18.5A1.5 1.5 0 0 1 20 5.5V14.5A1.5 1.5 0 0 1 18.5 16H16'/>"
+        } else if (kind === "close") {
+            body = "<line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/>"
+        }
+        var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + hex + "' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>"
+        return "data:image/svg+xml;base64," + Qt.btoa(svg)
+    }
+
     onVisibleChanged: {
         if (visible) {
+            var sw = dlg.screen ? dlg.screen.desktopAvailableWidth : 1440
+            var sh = dlg.screen ? dlg.screen.desktopAvailableHeight : 900
+            dlg.x = Math.max(0, Math.round((sw - dlg.width) / 2))
+            dlg.y = Math.max(0, Math.round((sh - dlg.height) / 2))
             browserChoice = String(dlg.cfg.browser || "msedge")
             skipChoice = String(dlg.cfg.skip_record_mode || "off")
             accuracyChoice = Number(dlg.cfg.target_accuracy || 100)
@@ -241,18 +261,128 @@ ApplicationWindow {
         }
     }
 
-    ColumnLayout {
+    // Root Shell Container (matching Main.qml Win11 Frameless Integrated Chrome)
+    Rectangle {
+        id: dlgShell
         anchors.fill: parent
-        spacing: 0
+        radius: dlg.visibility === Window.Maximized ? 0 : 10
+        color: Theme.shell
+        border.color: Theme.line
+        border.width: dlg.visibility === Window.Maximized ? 0 : 1
+        clip: true
 
-        // Top Page Header (flat, no outer box)
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 24; Layout.bottomMargin: 16
-            spacing: 4
-            Text { text: "设置"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 24; font.weight: Font.DemiBold }
-            Text { text: "外观设置即时生效，表单项点击底部「保存设置」后生效"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
-        }
+            anchors.fill: parent
+            spacing: 0
+
+            // Top Integrated Title Bar (48px)
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                Layout.minimumHeight: 48
+                Layout.maximumHeight: 48
+
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active) dlg.startSystemMove()
+                }
+                TapHandler {
+                    onDoubleTapped: {
+                        if (dlg.visibility === Window.Maximized) dlg.showNormal()
+                        else dlg.showMaximized()
+                    }
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 18; anchors.rightMargin: 10
+                    spacing: 10
+
+                    RowLayout {
+                        spacing: 9
+                        Layout.alignment: Qt.AlignVCenter
+                        Image {
+                            source: "app_icon.png"
+                            Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true; mipmap: true
+                        }
+                        Text {
+                            text: "Unipus5-Studio 设置"
+                            color: Theme.ink
+                            font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.DemiBold
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    RowLayout {
+                        spacing: 2
+                        Layout.alignment: Qt.AlignVCenter
+                        Button {
+                            implicitWidth: 36; implicitHeight: 30
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: dlg.showMinimized()
+                            background: Rectangle { radius: 6; color: parent.hovered ? Theme.hover : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: dlg.chromeIconUrl("min", String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 12; height: 12; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                        Button {
+                            implicitWidth: 36; implicitHeight: 30
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: {
+                                if (dlg.visibility === Window.Maximized) dlg.showNormal()
+                                else dlg.showMaximized()
+                            }
+                            background: Rectangle { radius: 6; color: parent.hovered ? Theme.hover : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: dlg.chromeIconUrl(dlg.visibility === Window.Maximized ? "restore" : "max", String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 11; height: 11; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                        Button {
+                            implicitWidth: 36; implicitHeight: 30
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: dlg.close()
+                            background: Rectangle { radius: 6; color: parent.hovered ? "#E81123" : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: dlg.chromeIconUrl("close", parent.hovered ? "#FFFFFF" : String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 12; height: 12; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inset Rounded Content Sheet
+            Rectangle {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.leftMargin: 12; Layout.rightMargin: 12; Layout.bottomMargin: 12
+                radius: 10
+                color: Theme.canvas
+                border.color: Theme.line; border.width: 1
+                clip: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    // Top Page Header (flat, no outer box)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.topMargin: 20; Layout.bottomMargin: 14
+                        spacing: 4
+                        Text { text: "设置"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 22; font.weight: Font.DemiBold }
+                        Text { text: "外观设置即时生效，表单项点击底部「保存设置」后生效"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                    }
 
         Hairline {}
 
@@ -518,14 +648,14 @@ ApplicationWindow {
         // Bottom Sticky Action Bar
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 14; Layout.bottomMargin: 16
+            Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.topMargin: 14; Layout.bottomMargin: 16
             spacing: 10
             Item { Layout.fillWidth: true }
             Button {
                 text: "取消"; implicitHeight: 36; leftPadding: 18; rightPadding: 18; hoverEnabled: true
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 onClicked: dlg.close()
-                background: Rectangle { radius: 6; color: parent.hovered ? Theme.hover : "transparent"; border.color: Theme.line; border.width: 1 }
+                background: Rectangle { radius: 7; color: parent.hovered ? Theme.hover : "transparent"; border.color: Theme.line; border.width: 1 }
                 contentItem: Text { text: parent.text; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
             Button {
@@ -551,9 +681,38 @@ ApplicationWindow {
                     }
                     dlg.close()
                 }
-                background: Rectangle { radius: 6; color: parent.hovered ? Theme.accentPressed : Theme.accentFill }
+                background: Rectangle { radius: 7; color: parent.hovered ? Theme.accentPressed : Theme.accentFill }
                 contentItem: Text { text: parent.text; color: "white"; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
+        }
+                }
+            }
+        }
+
+        // Native Edge Resize Handles (when not maximized)
+        MouseArea {
+            z: 100; visible: dlg.visibility !== Window.Maximized
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+            width: 5; cursorShape: Qt.SizeHorCursor
+            onPressed: dlg.startSystemResize(Qt.LeftEdge)
+        }
+        MouseArea {
+            z: 100; visible: dlg.visibility !== Window.Maximized
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+            width: 5; cursorShape: Qt.SizeHorCursor
+            onPressed: dlg.startSystemResize(Qt.RightEdge)
+        }
+        MouseArea {
+            z: 100; visible: dlg.visibility !== Window.Maximized
+            anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8 }
+            height: 5; cursorShape: Qt.SizeVerCursor
+            onPressed: dlg.startSystemResize(Qt.TopEdge)
+        }
+        MouseArea {
+            z: 100; visible: dlg.visibility !== Window.Maximized
+            anchors { bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8 }
+            height: 5; cursorShape: Qt.SizeVerCursor
+            onPressed: dlg.startSystemResize(Qt.BottomEdge)
         }
     }
 }

@@ -365,10 +365,19 @@ class StudioController(QObject):
         self.stateChanged.emit()
         self._submit(self._boot_async())
 
+    @Slot()
+    def switchAccount(self) -> None:
+        if self._busy:
+            return
+        self._entered = False
+        self.stateChanged.emit()
+
     @Slot(str, str)
     def loginAndBoot(self, username: str, password: str) -> None:
         if self._busy:
             return
+        from .config import AUTH_STATE_PATH
+
         user = (username or "").strip()
         old_user = self.config.username.strip()
         old_pwd = self.config.password
@@ -377,11 +386,29 @@ class StudioController(QObject):
         self.config.password = password
         self.config.save(self.config_path)
         if account_changed:
+            try:
+                if self._session.state_file.exists():
+                    self._session.state_file.unlink()
+                if AUTH_STATE_PATH.exists():
+                    AUTH_STATE_PATH.unlink()
+            except Exception:
+                pass
             self._textbooks = []
             self._tasks = []
             self._selected.clear()
             self._active_unit = "all"
-            self._log("已更新登录账号，正在启动浏览器并连接 U校园 5.0...", "info")
+            self._entered = True
+            self._status = "正在切换账号"
+            self._log("检测到切换账号，已隔离旧登录态并正在重新登录 U校园 5.0...", "warning")
+            self.stateChanged.emit()
+            self._submit(self._restart_async())
+            return
+
+        if self._ready:
+            self._entered = True
+            self.stateChanged.emit()
+            return
+
         self._entered = True
         self._status = "正在启动浏览器"
         self.stateChanged.emit()

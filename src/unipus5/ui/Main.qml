@@ -6,9 +6,10 @@ ApplicationWindow {
     id: win
     width: 1220; height: 820
     minimumWidth: 960; minimumHeight: 640
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: "transparent"
     visible: false
     title: "Unipus5-Studio"
-    color: Theme.canvas
     palette.window: Theme.surface
     palette.windowText: Theme.ink
     palette.base: Theme.canvas
@@ -24,8 +25,10 @@ ApplicationWindow {
     }
     Component.onCompleted: centerWindow(1220, 820)
 
-    property int page: 0  // 0: 我的教材, 1: 课程目录任务, 2: 运行日志
+    property int page: 0  // 0: 总览, 1: 我的教材, 2: 课程任务, 3: 运行日志
+    property bool sidebarExpanded: true
     property bool revealAccount: false
+
     function eyeIconUrl(open, hex) {
         var body = open
             ? "<path d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z'/><circle cx='12' cy='12' r='3'/>"
@@ -33,10 +36,30 @@ ApplicationWindow {
         var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + hex + "' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>"
         return "data:image/svg+xml;base64," + Qt.btoa(svg)
     }
+
+    function chromeIconUrl(kind, hex) {
+        var body = ""
+        if (kind === "menu") {
+            body = "<line x1='4' y1='6' x2='20' y2='6'/><line x1='4' y1='12' x2='20' y2='12'/><line x1='4' y1='18' x2='20' y2='18'/>"
+        } else if (kind === "search") {
+            body = "<circle cx='11' cy='11' r='7'/><line x1='20' y1='20' x2='16.2' y2='16.2'/>"
+        } else if (kind === "min") {
+            body = "<line x1='5' y1='12' x2='19' y2='12'/>"
+        } else if (kind === "max") {
+            body = "<rect x='5' y='5' width='14' height='14' rx='1.5'/>"
+        } else if (kind === "restore") {
+            body = "<rect x='4' y='8' width='12' height='12' rx='1.5'/><path d='M8 8V5.5A1.5 1.5 0 0 1 9.5 4H18.5A1.5 1.5 0 0 1 20 5.5V14.5A1.5 1.5 0 0 1 18.5 16H16'/>"
+        } else if (kind === "close") {
+            body = "<line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/>"
+        }
+        var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + hex + "' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>"
+        return "data:image/svg+xml;base64," + Qt.btoa(svg)
+    }
+
     readonly property var st: typeof studio !== "undefined" && studio ? studio.state : ({
         entered: false, ready: false, busy: false, status: "初始化", error: "",
         apiConfigured: false, apiTesting: false, apiStatus: "未配置", apiOk: false, apiFail: false,
-        account: "未配置账号", model: "未配置",
+        account: "未配置账号", accountRaw: "未配置账号", model: "未配置",
         textbooks: [], units: [], activeUnit: "all", activeFilter: "all",
         excludeUngraded: false,
         counts: { all: 0, pending: 0, required: 0, done: 0 },
@@ -50,9 +73,24 @@ ApplicationWindow {
             win.raise()
             win.requestActivate()
             loginWin.hide()
+        } else {
+            var sw = loginWin.screen ? loginWin.screen.desktopAvailableWidth : 1440
+            var sh = loginWin.screen ? loginWin.screen.desktopAvailableHeight : 900
+            loginWin.x = Math.max(0, Math.round((sw - loginWin.width) / 2))
+            loginWin.y = Math.max(0, Math.round((sh - loginWin.height) / 2))
+            loginWin.show()
+            loginWin.raise()
+            loginWin.requestActivate()
+            win.hide()
+            loginUser.forceActiveFocus()
+            loginUser.selectAll()
         }
     }
     readonly property real completionRate: st.counts && st.counts.all > 0 ? st.counts.done / st.counts.all : 0
+    readonly property var miniLogs: {
+        var arr = st.logs || []
+        return arr.length > 6 ? arr.slice(arr.length - 6) : arr
+    }
 
     Binding {
         when: typeof studio !== "undefined" && studio !== null
@@ -72,13 +110,13 @@ ApplicationWindow {
         property bool primary: false
         property bool quiet: false
         property bool destructive: false
-        implicitHeight: 36
-        leftPadding: 16; rightPadding: 16
+        implicitHeight: 34
+        leftPadding: 14; rightPadding: 14
         hoverEnabled: true
         opacity: enabled ? 1 : 0.45
         HoverHandler { enabled: fb.enabled; cursorShape: Qt.PointingHandCursor }
         background: Rectangle {
-            radius: 6
+            radius: 7
             color: fb.primary ? (fb.down || fb.hovered ? Theme.accentPressed : Theme.accentFill)
                  : fb.destructive ? (fb.down || fb.hovered ? Theme.error : Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14))
                  : fb.down ? Theme.hover : fb.hovered ? Theme.raised
@@ -98,13 +136,18 @@ ApplicationWindow {
     component SidebarItem: Button {
         id: si
         property bool selected: false
+        property bool collapsed: false
         property string badge: ""
         property string iconName: ""
         readonly property string iconColor: String(si.selected ? Theme.accent : Theme.secondary)
         function buildSvg(name, hex) {
             var body = ""
-            if (name === "books") {
+            if (name === "home") {
+                body = "<path d='M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z'/>"
+            } else if (name === "books") {
                 body = "<path d='M2 5.5A2.5 2.5 0 0 1 4.5 3H9a3 3 0 0 1 3 3v14a2.5 2.5 0 0 0-2.5-2.5H4.5A2.5 2.5 0 0 1 2 15V5.5z'/><path d='M22 5.5A2.5 2.5 0 0 0 19.5 3H15a3 3 0 0 0-3 3v14a2.5 2.5 0 0 1 2.5-2.5h5A2.5 2.5 0 0 0 22 15V5.5z'/>"
+            } else if (name === "tasks") {
+                body = "<rect x='4' y='3.5' width='16' height='17' rx='2.5'/><path d='M8.5 9l2 2 4.5-4.5'/><line x1='8.5' y1='14.5' x2='15.5' y2='14.5'/>"
             } else if (name === "logs") {
                 body = "<rect x='3' y='4' width='18' height='16' rx='3'/><path d='M7.5 9.5l3 2.5-3 2.5'/><path d='M13 14.5h3.5'/>"
             } else if (name === "settings") {
@@ -116,12 +159,15 @@ ApplicationWindow {
             var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + hex + "' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>"
             return "data:image/svg+xml;base64," + Qt.btoa(svg)
         }
-        implicitHeight: 38
-        leftPadding: 14; rightPadding: 12
+        implicitHeight: 36
+        leftPadding: si.collapsed ? 0 : 12; rightPadding: si.collapsed ? 0 : 10
         hoverEnabled: true
+        ToolTip.visible: si.collapsed && hovered
+        ToolTip.delay: 350
+        ToolTip.text: si.text
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         background: Rectangle {
-            radius: 6
+            radius: 7
             color: si.selected ? Theme.navigation : si.hovered ? Theme.hover : "transparent"
             Behavior on color { ColorAnimation { duration: 110 } }
             Rectangle {
@@ -133,26 +179,29 @@ ApplicationWindow {
             }
         }
         contentItem: RowLayout {
-            spacing: 10
+            spacing: si.collapsed ? 0 : 10
+            Item { Layout.fillWidth: si.collapsed }
             Image {
                 visible: si.iconName !== ""
                 source: si.buildSvg(si.iconName, si.iconColor)
                 sourceSize: Qt.size(34, 34)
-                Layout.preferredWidth: 17; Layout.preferredHeight: 17
+                Layout.preferredWidth: 16; Layout.preferredHeight: 16
                 fillMode: Image.PreserveAspectFit
                 smooth: true
             }
+            Item { Layout.fillWidth: si.collapsed }
             Text {
+                visible: !si.collapsed
                 text: si.text; Layout.fillWidth: true
                 font.family: Theme.fontFamily; font.pixelSize: 13
                 font.weight: si.selected ? Font.DemiBold : Font.Normal
                 color: si.selected ? Theme.ink : Theme.secondary
             }
             Rectangle {
-                visible: si.badge !== ""
-                radius: 10; color: si.selected ? Theme.surface : Theme.raised
+                visible: !si.collapsed && si.badge !== ""
+                radius: 9; color: si.selected ? Theme.surface : Theme.raised
                 border.color: Theme.line; border.width: 1
-                implicitWidth: Math.max(22, badgeTxt.implicitWidth + 12); implicitHeight: 20
+                implicitWidth: Math.max(20, badgeTxt.implicitWidth + 10); implicitHeight: 18
                 Text {
                     id: badgeTxt; anchors.centerIn: parent; text: si.badge
                     font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium
@@ -162,99 +211,1047 @@ ApplicationWindow {
         }
     }
 
-    RowLayout {
-        visible: !!win.st.entered
-        anchors.fill: parent; spacing: 0
+    // Root Shell Container (Win11 Frameless Integrated Chrome)
+    Rectangle {
+        id: rootShell
+        anchors.fill: parent
+        radius: win.visibility === Window.Maximized ? 0 : 10
+        color: Theme.shell
+        border.color: Theme.line
+        border.width: win.visibility === Window.Maximized ? 0 : 1
+        clip: true
 
-        // Left Win11 NavigationView Sidebar
-        Rectangle {
-            Layout.preferredWidth: 252; Layout.fillHeight: true
-            color: Theme.sidebar
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
 
-            ColumnLayout {
-                anchors.fill: parent; anchors.margins: 16; spacing: 4
+            // Top Integrated Title Bar (54px)
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 54
+                Layout.minimumHeight: 54
+                Layout.maximumHeight: 54
+
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active) win.startSystemMove()
+                }
+                TapHandler {
+                    onDoubleTapped: {
+                        if (win.visibility === Window.Maximized) win.showNormal()
+                        else win.showMaximized()
+                    }
+                }
 
                 RowLayout {
-                    Layout.fillWidth: true; Layout.leftMargin: 6; Layout.topMargin: 10; Layout.bottomMargin: 20; spacing: 10
-                    Image {
-                        source: "app_icon.png"
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true; mipmap: true
+                    anchors.fill: parent
+                    anchors.leftMargin: 22; anchors.rightMargin: 12
+                    spacing: 12
+
+                    RowLayout {
+                        spacing: 10
+                        Layout.alignment: Qt.AlignVCenter
+                        Image {
+                            source: "app_icon.png"
+                            Layout.preferredWidth: 20; Layout.preferredHeight: 20
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true; mipmap: true
+                        }
+                        Text {
+                            text: "Unipus5-Studio v2.0"
+                            color: Theme.ink
+                            font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.DemiBold
+                        }
                     }
-                    ColumnLayout {
-                        spacing: 1
-                        Text { text: "Unipus5-Studio"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 16; font.weight: Font.DemiBold }
-                        Text { text: "U校园 5.0 工作台"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11 }
-                    }
-                }
 
-                SidebarItem {
-                    Layout.fillWidth: true; text: "我的教材"; iconName: "books"
-                    selected: win.page === 0
-                    badge: (win.st.textbooks && win.st.textbooks.length > 0) ? String(win.st.textbooks.length) : ""
-                    onClicked: win.page = 0
-                }
-                SidebarItem {
-                    Layout.fillWidth: true; text: "运行日志"; iconName: "logs"
-                    selected: win.page === 2
-                    onClicked: win.page = 2
-                }
-                SidebarItem {
-                    Layout.fillWidth: true; text: "设置"; iconName: "settings"
-                    selected: false
-                    onClicked: { settingsDlg.show(); settingsDlg.raise(); settingsDlg.requestActivate() }
-                }
+                    Item { Layout.fillWidth: true }
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.subtleLine; Layout.topMargin: 12; Layout.bottomMargin: 10 }
-
-                RowLayout {
-                    Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 6
-                    Text { text: "课程目录"; color: Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
-                    Text { text: (win.st.units && win.st.units.length > 0) ? (win.st.units.length + " 个单元") : "待扫描"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
-                }
-
-                SidebarItem {
-                    Layout.fillWidth: true; text: "全部单元"; iconName: "units"
-                    selected: win.page === 1 && win.st.activeUnit === "all"
-                    badge: win.st.totalTasks > 0 ? String(win.st.totalTasks) : ""
-                    onClicked: { studio.chooseUnit("all"); win.page = 1 }
-                }
-
-                ListView {
-                    id: unitList
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.topMargin: 6
-                    clip: true; spacing: 4; model: win.st.units || []
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    delegate: Button {
-                        id: uBtn
-                        required property var modelData
-                        readonly property bool sel: win.page === 1 && win.st.activeUnit === modelData.name
-                        width: unitList.width; height: 54; leftPadding: 14; rightPadding: 12; hoverEnabled: true
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        onClicked: { studio.chooseUnit(modelData.name); win.page = 1 }
-                        background: Rectangle {
-                            radius: 6; color: uBtn.sel ? Theme.navigation : uBtn.hovered ? Theme.hover : "transparent"
-                            Behavior on color { ColorAnimation { duration: 100 } }
-                            Rectangle {
-                                anchors.left: parent.left; anchors.leftMargin: 2; anchors.verticalCenter: parent.verticalCenter
-                                width: 3; height: uBtn.sel ? 20 : 0; radius: 1.5; color: Theme.accent
+                    // Win11 Window Control Buttons
+                    RowLayout {
+                        spacing: 2
+                        Layout.alignment: Qt.AlignVCenter
+                        Button {
+                            implicitWidth: 38; implicitHeight: 32
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: win.showMinimized()
+                            background: Rectangle { radius: 6; color: parent.hovered ? Theme.hover : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: win.chromeIconUrl("min", String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 13; height: 13; fillMode: Image.PreserveAspectFit
                             }
                         }
-                        contentItem: ColumnLayout {
-                            spacing: 5
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text { text: uBtn.modelData.name; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: uBtn.sel ? Font.DemiBold : Font.Medium; Layout.fillWidth: true }
-                                Text { text: uBtn.modelData.done + "/" + uBtn.modelData.total; color: Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                        Button {
+                            implicitWidth: 38; implicitHeight: 32
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: {
+                                if (win.visibility === Window.Maximized) win.showNormal()
+                                else win.showMaximized()
                             }
+                            background: Rectangle { radius: 6; color: parent.hovered ? Theme.hover : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: win.chromeIconUrl(win.visibility === Window.Maximized ? "restore" : "max", String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 12; height: 12; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                        Button {
+                            implicitWidth: 38; implicitHeight: 32
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: Qt.quit()
+                            background: Rectangle { radius: 6; color: parent.hovered ? "#E81123" : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: win.chromeIconUrl("close", parent.hovered ? "#FFFFFF" : String(Theme.secondary))
+                                sourceSize: Qt.size(24, 24); width: 13; height: 13; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                    }
+                }
+
+                // True-centered Global Search Bar with generous top/bottom margin
+                TextField {
+                    id: globalSearch
+                    anchors.centerIn: parent
+                    width: Math.min(360, Math.max(220, parent.width * 0.32))
+                    height: 32
+                    leftPadding: 34; rightPadding: 12
+                    placeholderText: "搜索教材、单元或任务…"
+                    placeholderTextColor: Theme.muted
+                    color: Theme.ink
+                    font.family: Theme.fontFamily; font.pixelSize: 12
+                    onTextChanged: if (typeof studio !== "undefined" && studio) studio.search(text)
+                    onAccepted: win.page = 2
+                    background: Rectangle {
+                        radius: 16
+                        color: Theme.surface
+                        border.width: globalSearch.activeFocus ? 1.5 : 1
+                        border.color: globalSearch.activeFocus ? Theme.accent : Theme.line
+                        Behavior on border.color { ColorAnimation { duration: 100 } }
+                    }
+                    Image {
+                        anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                        source: win.chromeIconUrl("search", String(Theme.muted))
+                        sourceSize: Qt.size(28, 28)
+                        width: 14; height: 14
+                        fillMode: Image.PreserveAspectFit
+                    }
+                }
+            }
+
+            // Main Body: Left Collapsible Sidebar + Right Inset Rounded Workspace
+            RowLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 0
+
+                // Left Collapsible NavigationView Sidebar
+                Item {
+                    Layout.preferredWidth: win.sidebarExpanded ? 232 : 66
+                    Layout.fillHeight: true
+                    Behavior on Layout.preferredWidth { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 6; anchors.bottomMargin: 14
+                        spacing: 4
+
+                        // Hamburger Toggle Button
+                        Button {
+                            Layout.preferredWidth: 38; Layout.preferredHeight: 34
+                            Layout.alignment: win.sidebarExpanded ? Qt.AlignLeft : Qt.AlignHCenter
+                            hoverEnabled: true
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: win.sidebarExpanded = !win.sidebarExpanded
+                            background: Rectangle { radius: 7; color: parent.hovered ? Theme.hover : "transparent" }
+                            contentItem: Image {
+                                anchors.centerIn: parent
+                                source: win.chromeIconUrl("menu", String(Theme.secondary))
+                                sourceSize: Qt.size(28, 28); width: 16; height: 16; fillMode: Image.PreserveAspectFit
+                            }
+                        }
+
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "总览"; iconName: "home"
+                            collapsed: !win.sidebarExpanded
+                            selected: win.page === 0
+                            onClicked: win.page = 0
+                        }
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "我的教材"; iconName: "books"
+                            collapsed: !win.sidebarExpanded
+                            selected: win.page === 1
+                            badge: (win.st.textbooks && win.st.textbooks.length > 0) ? String(win.st.textbooks.length) : ""
+                            onClicked: win.page = 1
+                        }
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "课程任务"; iconName: "tasks"
+                            collapsed: !win.sidebarExpanded
+                            selected: win.page === 2
+                            badge: win.st.totalTasks > 0 ? String(win.st.totalTasks) : ""
+                            onClicked: { studio.chooseUnit("all"); win.page = 2 }
+                        }
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "运行日志"; iconName: "logs"
+                            collapsed: !win.sidebarExpanded
+                            selected: win.page === 3
+                            onClicked: win.page = 3
+                        }
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "设置"; iconName: "settings"
+                            collapsed: !win.sidebarExpanded
+                            selected: false
+                            onClicked: { settingsDlg.show(); settingsDlg.raise(); settingsDlg.requestActivate() }
+                        }
+
+                        // Expanded Unit Quick Navigator
+                        Rectangle {
+                            visible: win.sidebarExpanded && win.st.units && win.st.units.length > 0
+                            Layout.fillWidth: true; height: 1; color: Theme.subtleLine
+                            Layout.topMargin: 8; Layout.bottomMargin: 6
+                        }
+                        RowLayout {
+                            visible: win.sidebarExpanded && win.st.units && win.st.units.length > 0
+                            Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 6; Layout.bottomMargin: 2
+                            Text { text: "课程目录"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium; Layout.fillWidth: true }
+                            Text { text: (win.st.units ? win.st.units.length : 0) + " 单元"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11 }
+                        }
+                        ListView {
+                            id: unitList
+                            visible: win.sidebarExpanded && win.st.units && win.st.units.length > 0
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            clip: true; spacing: 3; model: win.st.units || []
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            delegate: Button {
+                                id: uBtn
+                                required property var modelData
+                                readonly property bool sel: win.page === 2 && win.st.activeUnit === modelData.name
+                                width: unitList.width; height: 36; leftPadding: 10; rightPadding: 10; hoverEnabled: true
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                onClicked: { studio.chooseUnit(modelData.name); win.page = 2 }
+                                background: Rectangle {
+                                    radius: 6; color: uBtn.sel ? Theme.navigation : uBtn.hovered ? Theme.hover : "transparent"
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 6
+                                    Text { text: uBtn.modelData.name; color: uBtn.sel ? Theme.ink : Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: uBtn.sel ? Font.DemiBold : Font.Normal; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: uBtn.modelData.done + "/" + uBtn.modelData.total; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11 }
+                                }
+                            }
+                        }
+
+                        Item {
+                            visible: !(win.sidebarExpanded && win.st.units && win.st.units.length > 0)
+                            Layout.fillHeight: true
+                        }
+
+                        // Bottom Account Card with Quick Switch Menu (Dark Mode remains in Settings)
+                        Rectangle {
+                            id: accountPill
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            radius: 8
+                            color: accHover.hovered ? Theme.hover : Theme.surface
+                            border.color: accHover.hovered ? Theme.accent : Theme.line; border.width: 1
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                            HoverHandler { id: accHover; cursorShape: Qt.PointingHandCursor }
+                            ToolTip.visible: accHover.hovered && !sideEyeBtn.hovered
+                            ToolTip.delay: 400
+                            ToolTip.text: "点击切换账号或管理登录态"
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: accountMenu.open()
+                            }
+
+                            Menu {
+                                id: accountMenu
+                                y: -height - 6
+                                background: Rectangle {
+                                    implicitWidth: 168
+                                    radius: 8
+                                    color: Theme.surface
+                                    border.color: Theme.line; border.width: 1
+                                }
+                                MenuItem {
+                                    text: "切换账号"
+                                    enabled: !win.st.busy
+                                    onTriggered: if (typeof studio !== "undefined" && studio) studio.switchAccount()
+                                }
+                                MenuItem {
+                                    text: "清除登录缓存"
+                                    enabled: !win.st.busy
+                                    onTriggered: if (typeof studio !== "undefined" && studio) studio.clearAuthCache()
+                                }
+                                MenuItem {
+                                    text: "账号与模型设置"
+                                    onTriggered: { settingsDlg.show(); settingsDlg.raise(); settingsDlg.requestActivate() }
+                                }
+                            }
+
                             RowLayout {
-                                Layout.fillWidth: true; spacing: 8
-                                Text { text: (uBtn.modelData.total - uBtn.modelData.done) + " 项未完成"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; Layout.fillWidth: true }
+                                anchors.fill: parent
+                                anchors.leftMargin: win.sidebarExpanded ? 10 : 0
+                                anchors.rightMargin: win.sidebarExpanded ? 8 : 0
+                                spacing: 8
+
+                                Item { Layout.fillWidth: !win.sidebarExpanded }
                                 Rectangle {
-                                    Layout.preferredWidth: 62; height: 4; radius: 2; color: Theme.line
-                                    Rectangle { height: 4; radius: 2; color: Theme.accent; width: parent.width * (uBtn.modelData.done / Math.max(1, uBtn.modelData.total)) }
+                                    width: 24; height: 24; radius: 12
+                                    color: Theme.navigation
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: {
+                                            var raw = String(win.st.accountRaw || "U")
+                                            return raw.length > 0 ? raw.charAt(0).toUpperCase() : "U"
+                                        }
+                                        color: Theme.accent
+                                        font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold
+                                    }
+                                    Rectangle {
+                                        width: 7; height: 7; radius: 3.5
+                                        anchors { right: parent.right; bottom: parent.bottom }
+                                        border.color: Theme.surface; border.width: 1
+                                        color: win.st.error ? Theme.error : win.st.busy ? Theme.accent : win.st.ready ? Theme.success : Theme.muted
+                                    }
+                                }
+                                Item { Layout.fillWidth: !win.sidebarExpanded }
+
+                                ColumnLayout {
+                                    visible: win.sidebarExpanded
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Text {
+                                        text: win.revealAccount ? (win.st.accountRaw || win.st.account || "") : (win.st.account || "")
+                                        color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium
+                                        elide: Text.ElideRight; Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        text: (win.st.status || "就绪") + " · 点击切换"
+                                        color: win.st.error ? Theme.error : Theme.muted
+                                        font.family: Theme.fontFamily; font.pixelSize: 10
+                                        elide: Text.ElideRight; Layout.fillWidth: true
+                                    }
+                                }
+
+                                Button {
+                                    id: sideEyeBtn
+                                    visible: win.sidebarExpanded && !!(win.st.accountRaw && win.st.accountRaw !== "未配置账号")
+                                    implicitWidth: 22; implicitHeight: 22; padding: 0; hoverEnabled: true
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    onClicked: win.revealAccount = !win.revealAccount
+                                    background: Rectangle { radius: 4; color: sideEyeBtn.hovered ? Theme.hover : "transparent" }
+                                    contentItem: Image {
+                                        anchors.centerIn: parent; width: 13; height: 13; sourceSize: Qt.size(26, 26)
+                                        source: win.eyeIconUrl(win.revealAccount, String(sideEyeBtn.hovered ? Theme.ink : Theme.muted))
+                                        fillMode: Image.PreserveAspectFit
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right Rounded Inset Workspace Sheet
+                Rectangle {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.rightMargin: 14; Layout.bottomMargin: 14
+                    radius: 10
+                    color: Theme.canvas
+                    border.color: Theme.line; border.width: 1
+                    clip: true
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 26; anchors.rightMargin: 26; anchors.topMargin: 22; anchors.bottomMargin: 20
+                        spacing: 16
+
+                        // Error Banner
+                        Rectangle {
+                            visible: !!(win.st.error && win.st.error !== "")
+                            Layout.fillWidth: true; implicitHeight: errTxt.implicitHeight + 18; radius: 8
+                            color: Theme.dark ? Qt.rgba(0.95, 0.55, 0.51, 0.12) : Qt.rgba(0.85, 0.19, 0.15, 0.08)
+                            border.color: Theme.error
+                            Text { id: errTxt; anchors.fill: parent; anchors.margins: 9; text: win.st.error || ""; color: Theme.error; font.family: Theme.fontFamily; font.pixelSize: 12; wrapMode: Text.Wrap }
+                        }
+
+                        // ==========================================
+                        // PAGE 0: 总览 (Bento Dashboard)
+                        // ==========================================
+                        ColumnLayout {
+                            visible: win.page === 0
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            spacing: 16
+
+                            // Header + Toolbar
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Text {
+                                    text: "课程总览与自动化"
+                                    color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 24; font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    text: "管理 U校园 5.0 教材进度、AI 自动作答与语音合成"
+                                    color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                Rectangle {
+                                    radius: 8
+                                    color: Theme.surface
+                                    border.color: Theme.line; border.width: 1
+                                    implicitHeight: 34
+                                    implicitWidth: bookSummaryRow.implicitWidth + 24
+                                    RowLayout {
+                                        id: bookSummaryRow
+                                        anchors.centerIn: parent
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 7; height: 7; radius: 3.5
+                                            color: (win.st.textbooks && win.st.textbooks.length > 0) ? Theme.success : Theme.muted
+                                        }
+                                        Text {
+                                            text: (win.st.textbooks && win.st.textbooks.length > 0)
+                                                ? ("已读取 " + win.st.textbooks.length + " 本教材" + ((win.st.units && win.st.units.length > 0) ? (" · " + win.st.units.length + " 个单元") : ""))
+                                                : (win.st.ready ? "暂未读取到教材" : "正在读取教材列表…")
+                                            color: Theme.ink
+                                            font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
+                                        }
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                FluentButton {
+                                    visible: !!win.st.busy
+                                    text: "停止处理"; destructive: true
+                                    onClicked: studio.stop()
+                                }
+                                FluentButton {
+                                    text: "刷新教材"; primary: true
+                                    enabled: !!win.st.ready && !win.st.busy
+                                    onClicked: studio.scanTextbooks()
+                                }
+                                FluentButton {
+                                    text: "重启浏览器"
+                                    enabled: !win.st.busy
+                                    onClicked: studio.restartBrowser()
+                                }
+                            }
+
+                            // Bento Split: Left Cards (~66%) + Right Status (~34%)
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                spacing: 16
+
+                                // Left Column: Unit Cards / Textbook Cards + Quick Config
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    spacing: 14
+
+                                    // Unit Progress Cards Grid (when units scanned)
+                                    GridView {
+                                        id: dashUnitGrid
+                                        visible: win.st.units && win.st.units.length > 0
+                                        Layout.fillWidth: true; Layout.fillHeight: true
+                                        clip: true
+                                        readonly property int cols: Math.max(1, Math.floor(width / 250))
+                                        readonly property int cardW: Math.min(320, Math.max(210, Math.floor(width / cols) - 14))
+                                        cellWidth: cardW + 14
+                                        cellHeight: 136
+                                        model: win.st.units || []
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                        delegate: Item {
+                                            id: duCell
+                                            required property var modelData
+                                            readonly property real ratio: modelData.total > 0 ? modelData.done / modelData.total : 0
+                                            readonly property bool completed: modelData.total > 0 && modelData.done >= modelData.total
+                                            readonly property bool inProgress: !completed && modelData.done > 0
+                                            width: dashUnitGrid.cardW; height: 124
+
+                                            Rectangle {
+                                                anchors.fill: parent; radius: 10
+                                                color: Theme.surface
+                                                border.color: duHover.hovered ? Theme.accent : Theme.line
+                                                border.width: 1
+                                                Behavior on border.color { ColorAnimation { duration: 100 } }
+                                                HoverHandler { id: duHover; cursorShape: Qt.PointingHandCursor }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    onClicked: { studio.chooseUnit(duCell.modelData.name); win.page = 2 }
+                                                }
+
+                                                ColumnLayout {
+                                                    anchors.fill: parent; anchors.margins: 16; spacing: 10
+                                                    Text {
+                                                        text: duCell.modelData.name || ""
+                                                        color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight; Layout.fillWidth: true
+                                                    }
+                                                    Rectangle {
+                                                        radius: 10; implicitWidth: stPillTxt.implicitWidth + 16; implicitHeight: 22
+                                                        color: duCell.completed ? (Theme.dark ? "#1B3A24" : "#E7F6EC")
+                                                             : duCell.inProgress ? (Theme.dark ? "#1B2E4B" : "#E8F2FC")
+                                                             : Theme.raised
+                                                        Text {
+                                                            id: stPillTxt; anchors.centerIn: parent
+                                                            text: duCell.completed ? "已完成" : duCell.inProgress ? "进行中" : "未开始"
+                                                            color: duCell.completed ? Theme.success : duCell.inProgress ? Theme.accent : Theme.muted
+                                                            font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium
+                                                        }
+                                                    }
+                                                    RowLayout {
+                                                        Layout.fillWidth: true; spacing: 10
+                                                        Rectangle {
+                                                            Layout.fillWidth: true; height: 6; radius: 3; color: Theme.subtleLine
+                                                            Rectangle {
+                                                                height: 6; radius: 3
+                                                                color: duCell.completed ? Theme.success : Theme.accentFill
+                                                                width: parent.width * duCell.ratio
+                                                            }
+                                                        }
+                                                        Text {
+                                                            text: Math.round(duCell.ratio * 100) + "%"
+                                                            color: Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: duCell.modelData.done + " / " + duCell.modelData.total + " 项已完成"
+                                                        color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Fallback when no units scanned yet: show Textbook Quick Cards or Connection Hint
+                                    Item {
+                                        visible: !win.st.units || win.st.units.length === 0
+                                        Layout.fillWidth: true; Layout.fillHeight: true
+
+                                        GridView {
+                                            id: dashBookGrid
+                                            visible: win.st.textbooks && win.st.textbooks.length > 0
+                                            anchors.fill: parent; clip: true
+                                            readonly property int cols: Math.max(1, Math.floor(width / 260))
+                                            readonly property int cardW: Math.min(300, Math.max(220, Math.floor(width / cols) - 14))
+                                            cellWidth: cardW + 14
+                                            cellHeight: 248
+                                            model: win.st.textbooks || []
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            delegate: Item {
+                                                id: dbCell
+                                                required property var modelData
+                                                width: dashBookGrid.cardW; height: 236
+                                                Rectangle {
+                                                    anchors.fill: parent; radius: 10
+                                                    color: Theme.surface
+                                                    border.color: dbH.hovered ? Theme.accent : Theme.line; border.width: 1
+                                                    HoverHandler { id: dbH }
+                                                    ColumnLayout {
+                                                        anchors.fill: parent; anchors.margins: 12; spacing: 8
+                                                        Rectangle {
+                                                            Layout.fillWidth: true; Layout.preferredHeight: 122; radius: 7; color: Theme.raised; clip: true
+                                                            Image { id: dcov; anchors.fill: parent; source: dbCell.modelData.coverPath || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; visible: status === Image.Ready }
+                                                            Text { anchors.centerIn: parent; visible: dcov.status !== Image.Ready; text: "暂无封面"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                                                        }
+                                                        Text {
+                                                            Layout.fillWidth: true; text: dbCell.modelData.title || "未命名教材"
+                                                            color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        FluentButton {
+                                                            Layout.fillWidth: true; implicitHeight: 32; text: "进入并扫描"; primary: true
+                                                            enabled: !!win.st.ready && !win.st.busy
+                                                            onClicked: studio.openTextbook(dbCell.modelData.id, true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: !win.st.textbooks || win.st.textbooks.length === 0
+                                            anchors.fill: parent; radius: 10
+                                            color: Theme.surface; border.color: Theme.line; border.width: 1
+                                            ColumnLayout {
+                                                anchors.centerIn: parent; spacing: 8
+                                                Text {
+                                                    text: win.st.ready ? "选择左侧教材或点击「刷新教材」" : "正在连接 U校园 5.0…"
+                                                    color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.DemiBold
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                }
+                                                Text {
+                                                    text: win.st.ready ? "进入教材后将自动展示各单元实时进度卡片" : "请在弹出的浏览器中确认登录状态"
+                                                    color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Right Column: System Status & Live Mini Logs Card
+                                Rectangle {
+                                    Layout.preferredWidth: 292; Layout.fillHeight: true
+                                    radius: 10
+                                    color: Theme.surface
+                                    border.color: Theme.line; border.width: 1
+
+                                    ColumnLayout {
+                                        anchors.fill: parent; anchors.margins: 18; spacing: 14
+
+                                        Text {
+                                            text: "运行状态"
+                                            color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.DemiBold
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 4
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Rectangle { width: 8; height: 8; radius: 4; color: win.st.error ? Theme.error : win.st.busy ? Theme.accent : win.st.ready ? Theme.success : Theme.muted }
+                                                Text { text: "浏览器会话"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                                Text { text: win.st.status || "初始化"; color: win.st.error ? Theme.error : Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                                            }
+                                            Text {
+                                                text: "账号：" + (win.revealAccount ? (win.st.accountRaw || win.st.account || "") : (win.st.account || ""))
+                                                color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.subtleLine }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 6
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Text { text: "大模型接口"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                                Button {
+                                                    visible: !!win.st.apiConfigured
+                                                    enabled: !win.st.apiTesting
+                                                    implicitHeight: 24; leftPadding: 10; rightPadding: 10; hoverEnabled: true
+                                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                    onClicked: studio.testApi()
+                                                    text: win.st.apiTesting ? "检测中…" : (win.st.apiStatus === "未检测" ? "测试接口" : win.st.apiStatus)
+                                                    background: Rectangle { radius: 5; color: parent.hovered ? Theme.hover : Theme.canvas; border.color: Theme.line }
+                                                    contentItem: Text {
+                                                        text: parent.text; font.family: Theme.fontFamily; font.pixelSize: 11
+                                                        color: win.st.apiOk ? Theme.success : win.st.apiFail ? Theme.error : Theme.secondary
+                                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                text: win.st.model || "未配置"
+                                                color: win.st.apiConfigured ? Theme.accent : Theme.muted
+                                                font.family: Theme.fontFamily; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.subtleLine }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 6
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Text { text: "总体进度"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                                Text { text: (win.completionRate * 100).toFixed(1) + "%"; color: Theme.ink; font.family: "Segoe UI Variable Display"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                            }
+                                            Rectangle {
+                                                Layout.fillWidth: true; height: 6; radius: 3; color: Theme.subtleLine
+                                                Rectangle { height: 6; radius: 3; color: Theme.accentFill; width: parent.width * win.completionRate }
+                                            }
+                                            Text {
+                                                text: "已完成 " + ((win.st.counts && win.st.counts.done) || 0) + " / " + ((win.st.counts && win.st.counts.all) || 0) + " 项"
+                                                color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12
+                                            }
+                                        }
+
+                                        // Embedded Live Mini Log Box
+                                        Rectangle {
+                                            Layout.fillWidth: true; Layout.fillHeight: true
+                                            radius: 8
+                                            color: Theme.raised
+                                            border.color: Theme.subtleLine; border.width: 1
+                                            clip: true
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.page = 3
+                                            }
+
+                                            ColumnLayout {
+                                                anchors.fill: parent; anchors.margins: 10; spacing: 4
+                                                Repeater {
+                                                    model: win.miniLogs
+                                                    Text {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        text: "[" + (modelData.time || "") + "] " + (modelData.message || "")
+                                                        font.family: "Consolas"; font.pixelSize: 11
+                                                        color: modelData.level === "error" ? Theme.error
+                                                             : modelData.level === "warning" ? Theme.warning
+                                                             : modelData.level === "success" ? Theme.success
+                                                             : Theme.secondary
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                                Text {
+                                                    visible: win.miniLogs.length === 0
+                                                    text: "暂无运行日志…"
+                                                    font.family: "Consolas"; font.pixelSize: 11; color: Theme.muted
+                                                }
+                                                Item { Layout.fillHeight: true }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ==========================================
+                        // PAGE 1: 我的教材
+                        // ==========================================
+                        ColumnLayout {
+                            visible: win.page === 1
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            spacing: 14
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                ColumnLayout {
+                                    spacing: 3
+                                    Text { text: "我的教材"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 24; font.weight: Font.DemiBold }
+                                    Text {
+                                        text: (win.st.textbooks && win.st.textbooks.length > 0) ? ("共读取到 " + win.st.textbooks.length + " 本教材，点击「进入并扫描」读取单元任务") : "登录后自动从 U校园 5.0 读取教材列表与封面"
+                                        color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                FluentButton { text: "刷新我的教材"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.scanTextbooks() }
+                                FluentButton { text: "重启浏览器"; quiet: true; enabled: !win.st.busy; onClicked: studio.restartBrowser() }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                GridView {
+                                    id: bookGrid
+                                    anchors.fill: parent; clip: true
+                                    readonly property int cols: Math.max(1, Math.floor(width / 260))
+                                    readonly property int cardW: Math.min(300, Math.max(220, Math.floor(width / cols) - 16))
+                                    cellWidth: cardW + 16
+                                    cellHeight: 312
+                                    model: win.st.textbooks || []
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                    delegate: Item {
+                                        id: bCell
+                                        required property var modelData
+                                        width: bookGrid.cardW; height: 294
+                                        Rectangle {
+                                            anchors.fill: parent; radius: 10
+                                            color: bh.hovered ? Theme.raised : Theme.surface
+                                            border.color: bh.hovered ? Theme.accent : Theme.line; border.width: 1
+                                            Behavior on color { ColorAnimation { duration: 100 } }
+                                            HoverHandler { id: bh }
+                                            ColumnLayout {
+                                                anchors.fill: parent; anchors.margins: 12; spacing: 10
+                                                Rectangle {
+                                                    Layout.fillWidth: true; Layout.preferredHeight: 162; radius: 8; color: Theme.raised; clip: true
+                                                    Image { id: cov; anchors.fill: parent; source: bCell.modelData.coverPath || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; visible: status === Image.Ready }
+                                                    Text { anchors.centerIn: parent; visible: cov.status !== Image.Ready; text: "暂无封面"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                                                    Rectangle {
+                                                        visible: !!(bCell.modelData.progress && bCell.modelData.progress !== "")
+                                                        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8
+                                                        radius: 6; color: "#CC111827"; implicitWidth: pTxt.implicitWidth + 14; implicitHeight: 22
+                                                        Text { id: pTxt; anchors.centerIn: parent; text: bCell.modelData.progress || ""; color: "white"; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
+                                                    }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true; text: bCell.modelData.title || "未命名教材"
+                                                    color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold
+                                                    wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                                }
+                                                Item { Layout.fillHeight: true }
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 8
+                                                    FluentButton { Layout.fillWidth: true; implicitHeight: 34; text: "进入并扫描"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: { studio.openTextbook(bCell.modelData.id, true); win.page = 2 } }
+                                                    FluentButton { implicitHeight: 34; text: "仅打开"; quiet: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.openTextbook(bCell.modelData.id, false) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    anchors.centerIn: parent; spacing: 10
+                                    visible: !win.st.textbooks || win.st.textbooks.length === 0
+                                    Text { text: win.st.ready ? "暂无教材记录" : "正在连接 U校园 5.0…"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 17; font.weight: Font.Medium; Layout.alignment: Qt.AlignHCenter }
+                                    Text { text: win.st.ready ? "请确认浏览器已进入「我的课程」，然后点击上方「刷新我的教材」" : "请在弹出的 Edge 浏览器中完成登录（首次需填账号或过验证码）"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13; Layout.alignment: Qt.AlignHCenter }
+                                }
+                            }
+                        }
+
+                        // ==========================================
+                        // PAGE 2: 课程任务
+                        // ==========================================
+                        ColumnLayout {
+                            visible: win.page === 2
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                ColumnLayout {
+                                    spacing: 3
+                                    Text { text: win.st.activeUnit === "all" ? "全部课程任务" : win.st.activeUnit; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 24; font.weight: Font.DemiBold }
+                                    Text { text: "勾选任务后点击右下角「开始处理」，或使用「处理当前页」"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13 }
+                                }
+                                Item { Layout.fillWidth: true }
+                                FluentButton { text: "扫描全部单元"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.scanAllUnits() }
+                                FluentButton { text: "处理当前页"; enabled: !!win.st.ready && !win.st.busy; onClicked: { studio.solveCurrentPage(); win.page = 3 } }
+                            }
+
+                            // Course Overview Stat Card
+                            Rectangle {
+                                Layout.fillWidth: true; implicitHeight: 72; radius: 10
+                                color: Theme.surface; border.color: Theme.line; border.width: 1
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24; spacing: 24
+                                    Repeater {
+                                        model: [
+                                            { key: "all", label: "总任务", tone: Theme.ink },
+                                            { key: "done", label: "已完成", tone: Theme.success },
+                                            { key: "pending", label: "未完成", tone: Theme.ink }
+                                        ]
+                                        RowLayout {
+                                            required property var modelData
+                                            Layout.fillWidth: true; spacing: 16
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 2
+                                                Text {
+                                                    text: modelData.label; color: Theme.muted
+                                                    font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                }
+                                                RowLayout {
+                                                    Layout.alignment: Qt.AlignHCenter; spacing: 4
+                                                    Text {
+                                                        text: String((win.st.counts && win.st.counts[modelData.key]) || 0)
+                                                        color: modelData.tone; font.family: "Segoe UI Variable Display"; font.pixelSize: 21; font.weight: Font.DemiBold
+                                                        Layout.alignment: Qt.AlignBaseline
+                                                    }
+                                                    Text { text: "项"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; Layout.alignment: Qt.AlignBaseline }
+                                                }
+                                            }
+                                            Rectangle { width: 1; height: 30; color: Theme.subtleLine }
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 200; spacing: 8
+                                        RowLayout {
+                                            Text { text: "完成进度"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
+                                            Text { text: (win.completionRate * 100).toFixed(1) + "%"; color: Theme.ink; font.family: "Segoe UI Variable Display"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                        }
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 7; radius: 3.5; color: Theme.line
+                                            Rectangle { height: 7; radius: 3.5; color: Theme.accentFill; width: parent.width * win.completionRate }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tasks List Card
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
+                                color: Theme.surface; border.color: Theme.line; border.width: 1
+                                ColumnLayout {
+                                    anchors.fill: parent; spacing: 0
+                                    RowLayout {
+                                        Layout.fillWidth: true; Layout.margins: 10; spacing: 8
+                                        Repeater {
+                                            model: [
+                                                { k: "all", label: "全部" },
+                                                { k: "pending", label: "未完成" },
+                                                { k: "required", label: "必修" },
+                                                { k: "done", label: "已完成" }
+                                            ]
+                                            Button {
+                                                id: fBtn
+                                                required property var modelData
+                                                readonly property bool sel: win.st.activeFilter === modelData.k
+                                                implicitHeight: 30; leftPadding: 12; rightPadding: 12; hoverEnabled: true
+                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                onClicked: studio.chooseFilter(modelData.k)
+                                                background: Rectangle { radius: 6; color: fBtn.sel ? Theme.navigation : fBtn.hovered ? Theme.hover : "transparent" }
+                                                contentItem: Text {
+                                                    text: fBtn.modelData.label + " " + ((win.st.counts && win.st.counts[fBtn.modelData.k]) || 0)
+                                                    font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: fBtn.sel ? Font.DemiBold : Font.Normal
+                                                    color: fBtn.sel ? Theme.accent : Theme.secondary
+                                                }
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        FluentButton { text: "选未完成必修"; quiet: true; implicitHeight: 30; onClicked: studio.selectMode("pending_required") }
+                                        FluentButton { text: "清空"; quiet: true; implicitHeight: 30; onClicked: studio.selectMode("none") }
+                                    }
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.subtleLine }
+                                    ListView {
+                                        id: taskList
+                                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                                        model: win.st.tasks || []
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        delegate: Rectangle {
+                                            id: tRow
+                                            required property var modelData
+                                            width: taskList.width; height: 46
+                                            color: tRow.modelData.selected ? Theme.navigation : trH.hovered ? Theme.hover : "transparent"
+                                            HoverHandler { id: trH; cursorShape: Qt.PointingHandCursor }
+                                            MouseArea { anchors.fill: parent; onClicked: studio.toggleTask(tRow.modelData.id) }
+                                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.subtleLine }
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 12
+                                                Rectangle {
+                                                    width: 18; height: 18; radius: 4
+                                                    color: tRow.modelData.selected ? Theme.accentFill : "transparent"
+                                                    border.color: tRow.modelData.selected ? Theme.accentFill : Theme.muted; border.width: 1.5
+                                                    Text { anchors.centerIn: parent; visible: !!tRow.modelData.selected; text: "✓"; color: "white"; font.pixelSize: 11; font.weight: Font.Bold }
+                                                }
+                                                Text { text: tRow.modelData.unit || ""; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; Layout.preferredWidth: 56 }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 1
+                                                    Text { text: tRow.modelData.title || ""; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                                                    Text { text: tRow.modelData.section || ""; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                                                }
+                                                Rectangle {
+                                                    visible: !!(tRow.modelData.gradedText && tRow.modelData.gradedText !== "")
+                                                    radius: 4; implicitWidth: 46; implicitHeight: 22
+                                                    color: tRow.modelData.graded === "yes" ? Qt.rgba(0.10, 0.45, 0.91, 0.12) : Theme.raised
+                                                    Text {
+                                                        anchors.centerIn: parent; text: tRow.modelData.gradedText || ""
+                                                        color: tRow.modelData.graded === "yes" ? Theme.accent : Theme.muted
+                                                        font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    radius: 4; implicitWidth: 42; implicitHeight: 22
+                                                    color: tRow.modelData.required ? Qt.rgba(0.96, 0.68, 0.33, 0.18) : Theme.raised
+                                                    Text { anchors.centerIn: parent; text: tRow.modelData.required ? "必修" : "选修"; color: tRow.modelData.required ? Theme.warning : Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
+                                                }
+                                                Rectangle {
+                                                    radius: 4; implicitWidth: 58; implicitHeight: 22
+                                                    color: tRow.modelData.status === "done" ? Qt.rgba(0.09, 0.50, 0.22, 0.15) : Theme.raised
+                                                    Text { anchors.centerIn: parent; text: tRow.modelData.statusText || "待确认"; color: tRow.modelData.status === "done" ? Theme.success : Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Bottom Execution Bar
+                            Rectangle {
+                                Layout.fillWidth: true; implicitHeight: 58; radius: 10
+                                color: Theme.surface; border.color: Theme.line; border.width: 1
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 14; spacing: 14
+                                    Text {
+                                        text: win.st.busy ? ("运行中：" + win.st.status) : (win.st.selectedCount > 0 ? ("已选择 " + win.st.selectedCount + " 项任务") : "点击上方任务行进行勾选")
+                                        color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
+                                        Layout.fillWidth: true
+                                    }
+                                    Button {
+                                        id: exclBtn
+                                        visible: !win.st.busy
+                                        implicitHeight: 32; leftPadding: 10; rightPadding: 12; hoverEnabled: true
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        onClicked: studio.setExcludeUngraded(!win.st.excludeUngraded)
+                                        background: Rectangle {
+                                            radius: 7; color: exclBtn.hovered ? Theme.hover : Theme.canvas
+                                            border.width: 1; border.color: win.st.excludeUngraded ? Theme.accent : Theme.line
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 8
+                                            Rectangle {
+                                                width: 15; height: 15; radius: 4
+                                                color: win.st.excludeUngraded ? Theme.accentFill : "transparent"
+                                                border.width: 1.5; border.color: win.st.excludeUngraded ? Theme.accentFill : Theme.muted
+                                                Text { anchors.centerIn: parent; visible: !!win.st.excludeUngraded; text: "✓"; color: "white"; font.pixelSize: 10; font.weight: Font.Bold }
+                                            }
+                                            Text { text: "排除不计分题目"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 12 }
+                                        }
+                                    }
+                                    FluentButton {
+                                        Layout.preferredWidth: 138; implicitHeight: 38
+                                        text: win.st.busy ? "停止处理" : "开始处理"
+                                        primary: !win.st.busy; destructive: !!win.st.busy
+                                        enabled: win.st.busy || (win.st.ready && win.st.selectedCount > 0)
+                                        onClicked: {
+                                            if (win.st.busy) studio.stop()
+                                            else { studio.runSelected(); win.page = 3 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ==========================================
+                        // PAGE 3: 运行日志
+                        // ==========================================
+                        ColumnLayout {
+                            visible: win.page === 3
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                ColumnLayout {
+                                    spacing: 3
+                                    Text { text: "运行日志"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 24; font.weight: Font.DemiBold }
+                                    Text { text: ((win.st.logs ? win.st.logs.length : 0) + " 条运行记录"); color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13 }
+                                }
+                                Item { Layout.fillWidth: true }
+                                FluentButton {
+                                    visible: !!win.st.busy
+                                    text: "停止当前任务"; destructive: true
+                                    onClicked: studio.stop()
+                                }
+                                FluentButton {
+                                    text: "复制日志"
+                                    enabled: (win.st.logs || []).length > 0
+                                    onClicked: studio.copyLogs()
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
+                                color: Theme.surface; border.color: Theme.line; border.width: 1
+                                ListView {
+                                    id: logList
+                                    anchors.fill: parent; anchors.margins: 12; clip: true
+                                    model: win.st.logs || []
+                                    onCountChanged: Qt.callLater(function() { if (count > 0) positionViewAtEnd() })
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        width: logList.width; height: Math.max(36, msgTxt.implicitHeight + 14)
+                                        color: modelData.level === "error" ? Qt.rgba(0.85, 0.19, 0.15, 0.07) : modelData.level === "warning" ? Qt.rgba(0.69, 0.38, 0.0, 0.06) : "transparent"
+                                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.subtleLine }
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 14
+                                            Text { text: modelData.time || ""; color: Theme.muted; font.family: "Consolas"; font.pixelSize: 12; Layout.preferredWidth: 64 }
+                                            TextEdit {
+                                                id: msgTxt; readOnly: true; selectByMouse: true; wrapMode: Text.Wrap
+                                                text: modelData.message || ""; font.family: Theme.fontFamily; font.pixelSize: 13
+                                                color: modelData.level === "error" ? Theme.error : modelData.level === "warning" ? Theme.warning : modelData.level === "success" ? Theme.success : Theme.ink
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -263,424 +1260,37 @@ ApplicationWindow {
             }
         }
 
-        // Main Workspace Area
-        ColumnLayout {
-            Layout.fillWidth: true; Layout.fillHeight: true
-            Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.topMargin: 22; Layout.bottomMargin: 20
-            spacing: 16
-
-            // Header Bar + Account Summary Card
-            RowLayout {
-                Layout.fillWidth: true; spacing: 20
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Text {
-                        text: win.page === 0 ? "我的教材" : win.page === 2 ? "运行日志" : (win.st.activeUnit === "all" ? "全部课程任务" : win.st.activeUnit)
-                        color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 28; font.weight: Font.DemiBold
-                    }
-                    Text {
-                        text: win.page === 0
-                            ? ((win.st.textbooks && win.st.textbooks.length > 0) ? ("共读取到 " + win.st.textbooks.length + " 本教材，点击「进入并扫描」直接读取单元任务") : "登录后自动从 U校园 5.0 读取教材列表与封面")
-                            : win.page === 2 ? ((win.st.logs ? win.st.logs.length : 0) + " 条运行记录")
-                            : "勾选任务后点击右下角「开始处理」，或使用「处理当前页」"
-                        color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13
-                    }
-                }
-
-                // Account & Model Status Card (Clean, no broken icon box)
-                Rectangle {
-                    Layout.preferredWidth: 336; implicitHeight: 68; radius: 10
-                    color: Theme.surface; border.color: Theme.line; border.width: 1
-                    ColumnLayout {
-                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; anchors.topMargin: 12; anchors.bottomMargin: 12; spacing: 6
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 6
-                            Text { text: "账号"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; Layout.preferredWidth: 28 }
-                            Text {
-                                text: win.revealAccount ? (win.st.accountRaw || win.st.account || "") : (win.st.account || "")
-                                color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
-                                elide: Text.ElideRight
-                            }
-                            Button {
-                                id: accEyeBtn
-                                visible: !!(win.st.accountRaw && win.st.accountRaw !== "未配置账号")
-                                Layout.preferredWidth: 22; Layout.preferredHeight: 22
-                                implicitWidth: 22; implicitHeight: 22; padding: 0; hoverEnabled: true
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                onClicked: win.revealAccount = !win.revealAccount
-                                ToolTip.visible: hovered; ToolTip.delay: 400
-                                ToolTip.text: win.revealAccount ? "隐藏账号" : "显示完整账号"
-                                background: Rectangle { radius: 4; color: accEyeBtn.hovered ? Theme.hover : "transparent" }
-                                contentItem: Item {
-                                    Image {
-                                        anchors.centerIn: parent
-                                        width: 14; height: 14; sourceSize: Qt.size(28, 28)
-                                        source: win.eyeIconUrl(win.revealAccount, String(accEyeBtn.hovered ? Theme.ink : Theme.muted))
-                                        smooth: true
-                                    }
-                                }
-                            }
-                            Item { Layout.fillWidth: true }
-                            Rectangle { width: 7; height: 7; radius: 3.5; color: win.st.error ? Theme.error : win.st.busy ? Theme.accent : win.st.ready ? Theme.success : Theme.muted }
-                            Text { text: win.st.status || ""; color: win.st.error ? Theme.error : Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 12 }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            Text { text: "模型"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; Layout.preferredWidth: 28 }
-                            Text { text: win.st.model || ""; color: win.st.apiConfigured ? Theme.accent : Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Button {
-                                visible: !!win.st.apiConfigured
-                                enabled: !win.st.apiTesting
-                                implicitHeight: 22; leftPadding: 10; rightPadding: 10; hoverEnabled: true
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                onClicked: studio.testApi()
-                                text: win.st.apiTesting ? "检测中…" : (win.st.apiStatus === "未检测" ? "测试接口" : win.st.apiStatus)
-                                background: Rectangle { radius: 5; color: parent.hovered ? Theme.hover : Theme.canvas; border.color: Theme.line }
-                                contentItem: Text {
-                                    text: parent.text; font.family: Theme.fontFamily; font.pixelSize: 11
-                                    color: win.st.apiOk ? Theme.success : win.st.apiFail ? Theme.error : Theme.secondary
-                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Error banner
-            Rectangle {
-                visible: !!(win.st.error && win.st.error !== "")
-                Layout.fillWidth: true; implicitHeight: errTxt.implicitHeight + 20; radius: 8
-                color: Theme.dark ? Qt.rgba(0.95, 0.55, 0.51, 0.12) : Qt.rgba(0.85, 0.19, 0.15, 0.08)
-                border.color: Theme.error
-                Text { id: errTxt; anchors.fill: parent; anchors.margins: 10; text: win.st.error || ""; color: Theme.error; font.family: Theme.fontFamily; font.pixelSize: 13; wrapMode: Text.Wrap }
-            }
-
-            // Course Overview Stat Card (Page 1 only)
-            Rectangle {
-                visible: win.page === 1
-                Layout.fillWidth: true; implicitHeight: 76; radius: 10
-                color: Theme.surface; border.color: Theme.line; border.width: 1
-                RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24; spacing: 24
-                    Repeater {
-                        model: [
-                            { key: "all", label: "总任务", tone: Theme.ink },
-                            { key: "done", label: "已完成", tone: Theme.success },
-                            { key: "pending", label: "未完成", tone: Theme.ink }
-                        ]
-                        RowLayout {
-                            required property var modelData
-                            Layout.fillWidth: true; spacing: 16
-                            ColumnLayout {
-                                Layout.fillWidth: true; spacing: 4
-                                Text {
-                                    text: modelData.label
-                                    color: Theme.muted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
-                                    Layout.alignment: Qt.AlignHCenter
-                                }
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    spacing: 4
-                                    Text {
-                                        text: String((win.st.counts && win.st.counts[modelData.key]) || 0)
-                                        color: modelData.tone
-                                        font.family: "Segoe UI Variable Display"
-                                        font.pixelSize: 22
-                                        font.weight: Font.DemiBold
-                                        font.letterSpacing: -0.4
-                                        Layout.alignment: Qt.AlignBaseline
-                                    }
-                                    Text {
-                                        text: "项"
-                                        color: Theme.muted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 11
-                                        Layout.alignment: Qt.AlignBaseline
-                                    }
-                                }
-                            }
-                            Rectangle { width: 1; height: 32; color: Theme.subtleLine }
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.preferredWidth: 200; spacing: 8
-                        RowLayout {
-                            Text { text: "完成进度"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
-                            Text { text: (win.completionRate * 100).toFixed(1) + "%"; color: Theme.ink; font.family: "Segoe UI Variable Display"; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true; height: 7; radius: 3.5; color: Theme.line
-                            Rectangle { height: 7; radius: 3.5; color: Theme.accent; width: parent.width * win.completionRate }
-                        }
-                    }
-                }
-            }
-
-            // Action Toolbar
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                FluentButton { visible: win.page === 0; text: "刷新我的教材"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.scanTextbooks() }
-                FluentButton { visible: win.page === 1; text: "扫描全部单元"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.scanAllUnits() }
-                FluentButton { visible: win.page === 1; text: "处理当前页"; enabled: !!win.st.ready && !win.st.busy; onClicked: { studio.solveCurrentPage(); win.page = 2 } }
-                Item { Layout.fillWidth: true }
-                FluentButton { visible: win.page === 2; text: "复制日志"; enabled: (win.st.logs || []).length > 0; onClicked: studio.copyLogs() }
-                FluentButton { visible: win.page !== 2; text: "重启浏览器"; quiet: true; enabled: !win.st.busy; onClicked: studio.restartBrowser() }
-            }
-
-            // PAGE 0: My Textbooks Grid (flat on canvas, no redundant outer box)
-            Item {
-                visible: win.page === 0
-                Layout.fillWidth: true; Layout.fillHeight: true
-
-                GridView {
-                    id: bookGrid
-                    anchors.fill: parent; clip: true
-                    readonly property int cols: Math.max(2, Math.floor((width + 18) / 260))
-                    readonly property int cardW: Math.floor((width - 18 * (cols - 1)) / cols)
-                    cellWidth: cardW + 18; cellHeight: 312
-                    model: win.st.textbooks || []
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    delegate: Item {
-                        id: bCell
-                        required property var modelData
-                        width: bookGrid.cardW; height: 294
-                        Rectangle {
-                            anchors.fill: parent; radius: 10
-                            color: bh.hovered ? Theme.raised : Theme.surface
-                            border.color: bh.hovered ? Theme.accent : Theme.line; border.width: 1
-                            Behavior on color { ColorAnimation { duration: 100 } }
-                            HoverHandler { id: bh }
-                            ColumnLayout {
-                                anchors.fill: parent; anchors.margins: 12; spacing: 10
-                                Rectangle {
-                                    Layout.fillWidth: true; Layout.preferredHeight: 162; radius: 8; color: Theme.raised; clip: true
-                                    Image { id: cov; anchors.fill: parent; source: bCell.modelData.coverPath || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; visible: status === Image.Ready }
-                                    Text { anchors.centerIn: parent; visible: cov.status !== Image.Ready; text: "暂无封面"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12 }
-                                    Rectangle {
-                                        visible: !!(bCell.modelData.progress && bCell.modelData.progress !== "")
-                                        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8
-                                        radius: 6; color: "#CC111827"; implicitWidth: pTxt.implicitWidth + 14; implicitHeight: 22
-                                        Text { id: pTxt; anchors.centerIn: parent; text: bCell.modelData.progress || ""; color: "white"; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
-                                    }
-                                }
-                                Text {
-                                    Layout.fillWidth: true; text: bCell.modelData.title || "未命名教材"
-                                    color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold
-                                    wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                                }
-                                Item { Layout.fillHeight: true }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    FluentButton { Layout.fillWidth: true; implicitHeight: 34; text: "进入并扫描"; primary: true; enabled: !!win.st.ready && !win.st.busy; onClicked: { studio.openTextbook(bCell.modelData.id, true); win.page = 1 } }
-                                    FluentButton { implicitHeight: 34; text: "仅打开"; quiet: true; enabled: !!win.st.ready && !win.st.busy; onClicked: studio.openTextbook(bCell.modelData.id, false) }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    anchors.centerIn: parent; spacing: 10
-                    visible: !win.st.textbooks || win.st.textbooks.length === 0
-                    Text { text: win.st.ready ? "暂无教材记录" : "正在连接 U校园 5.0…"; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 17; font.weight: Font.Medium; Layout.alignment: Qt.AlignHCenter }
-                    Text { text: win.st.ready ? "请确认浏览器已进入「我的课程」，然后点击上方「刷新我的教材」" : "请在弹出的 Edge 浏览器中完成登录（首次需填账号或过验证码）"; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 13; Layout.alignment: Qt.AlignHCenter }
-                }
-            }
-
-            // PAGE 1: Course Tasks
-            Rectangle {
-                visible: win.page === 1
-                Layout.fillWidth: true; Layout.fillHeight: true; radius: 12
-                color: Theme.surface; border.color: Theme.line; border.width: 1
-                ColumnLayout {
-                    anchors.fill: parent; spacing: 0
-                    // Filter & Search bar
-                    RowLayout {
-                        Layout.fillWidth: true; Layout.margins: 12; spacing: 8
-                        Repeater {
-                            model: [
-                                { k: "all", label: "全部" },
-                                { k: "pending", label: "未完成" },
-                                { k: "required", label: "必修" },
-                                { k: "done", label: "已完成" }
-                            ]
-                            Button {
-                                id: fBtn
-                                required property var modelData
-                                readonly property bool sel: win.st.activeFilter === modelData.k
-                                implicitHeight: 30; leftPadding: 12; rightPadding: 12; hoverEnabled: true
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                onClicked: studio.chooseFilter(modelData.k)
-                                background: Rectangle { radius: 6; color: fBtn.sel ? Theme.navigation : fBtn.hovered ? Theme.hover : "transparent" }
-                                contentItem: Text {
-                                    text: fBtn.modelData.label + " " + ((win.st.counts && win.st.counts[fBtn.modelData.k]) || 0)
-                                    font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: fBtn.sel ? Font.DemiBold : Font.Normal
-                                    color: fBtn.sel ? Theme.accent : Theme.secondary
-                                }
-                            }
-                        }
-                        Item { Layout.fillWidth: true }
-                        FluentButton { text: "选未完成必修"; quiet: true; implicitHeight: 30; onClicked: studio.selectMode("pending_required") }
-                        FluentButton { text: "清空"; quiet: true; implicitHeight: 30; onClicked: studio.selectMode("none") }
-                        TextField {
-                            Layout.preferredWidth: 180; implicitHeight: 30
-                            placeholderText: "搜索任务…"; placeholderTextColor: Theme.muted
-                            color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 12
-                            onTextChanged: studio.search(text)
-                            background: Rectangle { radius: 6; color: Theme.canvas; border.color: parent.activeFocus ? Theme.accent : Theme.line }
-                        }
-                    }
-                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.subtleLine }
-                    ListView {
-                        id: taskList
-                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-                        model: win.st.tasks || []
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                        delegate: Rectangle {
-                            id: tRow
-                            required property var modelData
-                            width: taskList.width; height: 46
-                            color: tRow.modelData.selected ? Theme.navigation : trH.hovered ? Theme.hover : "transparent"
-                            HoverHandler { id: trH; cursorShape: Qt.PointingHandCursor }
-                            MouseArea { anchors.fill: parent; onClicked: studio.toggleTask(tRow.modelData.id) }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.subtleLine }
-                            RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 12
-                                Rectangle {
-                                    width: 18; height: 18; radius: 4
-                                    color: tRow.modelData.selected ? Theme.accentFill : "transparent"
-                                    border.color: tRow.modelData.selected ? Theme.accentFill : Theme.muted; border.width: 1.5
-                                    Text { anchors.centerIn: parent; visible: !!tRow.modelData.selected; text: "✓"; color: "white"; font.pixelSize: 11; font.weight: Font.Bold }
-                                }
-                                Text { text: tRow.modelData.unit || ""; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; Layout.preferredWidth: 56 }
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 1
-                                    Text { text: tRow.modelData.title || ""; color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: tRow.modelData.section || ""; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
-                                }
-                                Rectangle {
-                                    visible: !!(tRow.modelData.gradedText && tRow.modelData.gradedText !== "")
-                                    radius: 4; implicitWidth: 46; implicitHeight: 22
-                                    color: tRow.modelData.graded === "yes" ? Qt.rgba(0.10, 0.45, 0.91, 0.12) : Theme.raised
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: tRow.modelData.gradedText || ""
-                                        color: tRow.modelData.graded === "yes" ? Theme.accent : Theme.muted
-                                        font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium
-                                    }
-                                }
-                                Rectangle {
-                                    radius: 4; implicitWidth: 42; implicitHeight: 22
-                                    color: tRow.modelData.required ? Qt.rgba(0.96, 0.68, 0.33, 0.18) : Theme.raised
-                                    Text { anchors.centerIn: parent; text: tRow.modelData.required ? "必修" : "选修"; color: tRow.modelData.required ? Theme.warning : Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
-                                }
-                                Rectangle {
-                                    radius: 4; implicitWidth: 58; implicitHeight: 22
-                                    color: tRow.modelData.status === "done" ? Qt.rgba(0.09, 0.50, 0.22, 0.15) : Theme.raised
-                                    Text { anchors.centerIn: parent; text: tRow.modelData.statusText || "待确认"; color: tRow.modelData.status === "done" ? Theme.success : Theme.secondary; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // PAGE 2: Logs
-            Rectangle {
-                visible: win.page === 2
-                Layout.fillWidth: true; Layout.fillHeight: true; radius: 12
-                color: Theme.surface; border.color: Theme.line; border.width: 1
-                ListView {
-                    id: logList
-                    anchors.fill: parent; anchors.margins: 12; clip: true
-                    model: win.st.logs || []
-                    onCountChanged: Qt.callLater(function() { if (count > 0) positionViewAtEnd() })
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: logList.width; height: Math.max(38, msgTxt.implicitHeight + 16)
-                        color: modelData.level === "error" ? Qt.rgba(0.85, 0.19, 0.15, 0.07) : modelData.level === "warning" ? Qt.rgba(0.69, 0.38, 0.0, 0.06) : "transparent"
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.subtleLine }
-                        RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 14
-                            Text { text: modelData.time || ""; color: Theme.muted; font.family: Theme.fontFamily; font.pixelSize: 12; Layout.preferredWidth: 64 }
-                            TextEdit {
-                                id: msgTxt; readOnly: true; selectByMouse: true; wrapMode: Text.Wrap
-                                text: modelData.message || ""; font.family: Theme.fontFamily; font.pixelSize: 13
-                                color: modelData.level === "error" ? Theme.error : modelData.level === "warning" ? Theme.warning : modelData.level === "success" ? Theme.success : Theme.ink
-                                Layout.fillWidth: true
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Execution Bar (on Tasks page or while busy)
-            Rectangle {
-                visible: win.page === 1 || win.st.busy
-                Layout.fillWidth: true; implicitHeight: 62; radius: 10
-                color: Theme.surface; border.color: Theme.line; border.width: 1
-                RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 16; spacing: 16
-                    Text {
-                        text: win.st.busy ? ("运行中：" + win.st.status) : (win.st.selectedCount > 0 ? ("已选择 " + win.st.selectedCount + " 项任务") : "点击上方任务行进行勾选")
-                        color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.Medium
-                        Layout.fillWidth: true
-                    }
-                    Button {
-                        id: exclBtn
-                        visible: !win.st.busy
-                        implicitHeight: 34; leftPadding: 10; rightPadding: 12; hoverEnabled: true
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        onClicked: studio.setExcludeUngraded(!win.st.excludeUngraded)
-                        background: Rectangle {
-                            radius: 7
-                            color: exclBtn.hovered ? Theme.hover : Theme.canvas
-                            border.width: 1
-                            border.color: win.st.excludeUngraded ? Theme.accent : Theme.line
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
-                            Rectangle {
-                                width: 16; height: 16; radius: 4
-                                color: win.st.excludeUngraded ? Theme.accentFill : "transparent"
-                                border.width: 1.5
-                                border.color: win.st.excludeUngraded ? Theme.accentFill : Theme.muted
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: !!win.st.excludeUngraded
-                                    text: "✓"; color: "white"; font.pixelSize: 10; font.weight: Font.Bold
-                                }
-                            }
-                            Text {
-                                text: "排除不计分题目"
-                                color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 12
-                            }
-                        }
-                    }
-                    FluentButton {
-                        Layout.preferredWidth: 148; implicitHeight: 40
-                        text: win.st.busy ? "停止处理" : "开始处理"
-                        primary: !win.st.busy; destructive: !!win.st.busy
-                        enabled: win.st.busy || (win.st.ready && win.st.selectedCount > 0)
-                        onClicked: {
-                            if (win.st.busy) studio.stop()
-                            else { studio.runSelected(); win.page = 2 }
-                        }
-                    }
-                }
-            }
+        // Native Edge Resize Handles (when not maximized)
+        MouseArea {
+            z: 100; visible: win.visibility !== Window.Maximized
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+            width: 5; cursorShape: Qt.SizeHorCursor
+            onPressed: win.startSystemResize(Qt.LeftEdge)
+        }
+        MouseArea {
+            z: 100; visible: win.visibility !== Window.Maximized
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 8; bottomMargin: 8 }
+            width: 5; cursorShape: Qt.SizeHorCursor
+            onPressed: win.startSystemResize(Qt.RightEdge)
+        }
+        MouseArea {
+            z: 100; visible: win.visibility !== Window.Maximized
+            anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8 }
+            height: 5; cursorShape: Qt.SizeVerCursor
+            onPressed: win.startSystemResize(Qt.TopEdge)
+        }
+        MouseArea {
+            z: 100; visible: win.visibility !== Window.Maximized
+            anchors { bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8 }
+            height: 5; cursorShape: Qt.SizeVerCursor
+            onPressed: win.startSystemResize(Qt.BottomEdge)
         }
     }
 
     // Startup Login Window (frameless rounded QQ/WeChat-style card, no separated titlebar)
     Window {
         id: loginWin
-        width: 396; height: 424
+        width: 344; height: 468
         flags: Qt.Window | Qt.FramelessWindowHint
         color: "transparent"
         transientParent: null
@@ -710,15 +1320,15 @@ ApplicationWindow {
 
         // Soft layered outer shadow
         Rectangle {
-            anchors.fill: cardRect; anchors.margins: -10; radius: 24
+            anchors.fill: cardRect; anchors.margins: -10; radius: 26
             color: Theme.dark ? "#22000000" : "#0A0F172A"
         }
         Rectangle {
-            anchors.fill: cardRect; anchors.margins: -6; radius: 20
+            anchors.fill: cardRect; anchors.margins: -6; radius: 22
             color: Theme.dark ? "#33000000" : "#100F172A"
         }
         Rectangle {
-            anchors.fill: cardRect; anchors.margins: -3; radius: 17
+            anchors.fill: cardRect; anchors.margins: -3; radius: 19
             color: Theme.dark ? "#44000000" : "#140F172A"
         }
 
@@ -726,16 +1336,18 @@ ApplicationWindow {
             id: cardRect
             anchors.fill: parent
             anchors.margins: 12
-            radius: 14
+            radius: 16
             clip: true
             border.color: Theme.line
             border.width: 1
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.dark ? "#1F2430" : "#F2F7FF" }
+                GradientStop { position: 0.0; color: Theme.dark ? "#1E2636" : "#EAF3FF" }
+                GradientStop { position: 0.38; color: Theme.dark ? "#1F2127" : "#F8FBFF" }
                 GradientStop { position: 1.0; color: Theme.dark ? "#1E1F22" : "#FFFFFF" }
             }
 
             DragHandler {
+                target: null
                 onActiveChanged: if (active) loginWin.startSystemMove()
             }
 
@@ -760,7 +1372,7 @@ ApplicationWindow {
             }
 
             ColumnLayout {
-                anchors { fill: parent; leftMargin: 30; rightMargin: 30; topMargin: 34; bottomMargin: 28 }
+                anchors { fill: parent; leftMargin: 28; rightMargin: 28; topMargin: 44; bottomMargin: 32 }
                 spacing: 14
 
                 ColumnLayout {
@@ -769,7 +1381,7 @@ ApplicationWindow {
                     Image {
                         source: "app_icon.png"
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 48; Layout.preferredHeight: 48
+                        Layout.preferredWidth: 60; Layout.preferredHeight: 60
                         fillMode: Image.PreserveAspectFit
                         smooth: true; mipmap: true
                     }
@@ -787,10 +1399,10 @@ ApplicationWindow {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
+                    Layout.topMargin: 14
                     spacing: 6
                     Text {
-                        text: "账号 / 手机号"
+                        text: "账号"
                         color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
                     }
                     TextField {
@@ -798,7 +1410,7 @@ ApplicationWindow {
                         Layout.fillWidth: true; implicitHeight: 40
                         leftPadding: 12; rightPadding: 12
                         text: String((win.st.config && win.st.config.username) || "")
-                        placeholderText: "请输入手机号或 U校园 账号"
+                        placeholderText: "请输入 U校园 账号"
                         placeholderTextColor: Theme.muted
                         color: Theme.ink; font.family: Theme.fontFamily; font.pixelSize: 13
                         onAccepted: {
@@ -867,7 +1479,7 @@ ApplicationWindow {
 
                 FluentButton {
                     Layout.fillWidth: true
-                    implicitHeight: 40
+                    implicitHeight: 42
                     primary: true
                     text: "登录"
                     enabled: loginUser.text.trim().length > 0 && loginPwd.text.length > 0
