@@ -22,9 +22,11 @@
 | ![深色模式主界面](assets/screenshot-main-dark.png) | ![浅色模式主界面](assets/screenshot-main-light.png) |
 
 <details>
-<summary>点击查看启动登录窗口预览</summary>
+<summary>点击查看启动登录窗口与「新手必看」引导弹窗预览</summary>
 
-![启动登录窗口](assets/screenshot-login.png)
+| 启动登录窗口 | 「新手必看」引导弹窗 |
+| :---: | :---: |
+| ![启动登录窗口](assets/screenshot-login.png) | ![新手必看引导弹窗](assets/screenshot-guide.png) |
 
 </details>
 
