@@ -66,6 +66,7 @@ ApplicationWindow {
         totalTasks: 0, selectedCount: 0, tasks: [], logs: [], config: {}
     })
     readonly property bool isEntered: !!st.entered
+    property bool guideAutoShown: false
     onIsEnteredChanged: {
         if (isEntered) {
             win.centerWindow(1220, 820)
@@ -73,6 +74,14 @@ ApplicationWindow {
             win.raise()
             win.requestActivate()
             loginWin.hide()
+            if (!win.guideAutoShown && !(win.st.config && win.st.config.hide_guide)) {
+                win.guideAutoShown = true
+                Qt.callLater(function() {
+                    guideDlg.show()
+                    guideDlg.raise()
+                    guideDlg.requestActivate()
+                })
+            }
         } else {
             var sw = loginWin.screen ? loginWin.screen.desktopAvailableWidth : 1440
             var sh = loginWin.screen ? loginWin.screen.desktopAvailableHeight : 900
@@ -104,6 +113,11 @@ ApplicationWindow {
     }
 
     SettingsDialog { id: settingsDlg; visible: false }
+    GuideDialog {
+        id: guideDlg
+        visible: false
+        onOpenSettingsRequested: { settingsDlg.show(); settingsDlg.raise(); settingsDlg.requestActivate() }
+    }
 
     component FluentButton: Button {
         id: fb
@@ -152,6 +166,8 @@ ApplicationWindow {
                 body = "<rect x='3' y='4' width='18' height='16' rx='3'/><path d='M7.5 9.5l3 2.5-3 2.5'/><path d='M13 14.5h3.5'/>"
             } else if (name === "settings") {
                 body = "<circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/>"
+            } else if (name === "guide") {
+                body = "<circle cx='12' cy='12' r='9'/><path d='M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5'/><circle cx='12' cy='16.5' r='0.5'/>"
             } else if (name === "units") {
                 body = "<rect x='3.5' y='3.5' width='7' height='7' rx='1.8'/><rect x='13.5' y='3.5' width='7' height='7' rx='1.8'/><rect x='3.5' y='13.5' width='7' height='7' rx='1.8'/><rect x='13.5' y='13.5' width='7' height='7' rx='1.8'/>"
             }
@@ -404,6 +420,12 @@ ApplicationWindow {
                             collapsed: !win.sidebarExpanded
                             selected: false
                             onClicked: { settingsDlg.show(); settingsDlg.raise(); settingsDlg.requestActivate() }
+                        }
+                        SidebarItem {
+                            Layout.fillWidth: true; text: "新手必看"; iconName: "guide"
+                            collapsed: !win.sidebarExpanded
+                            selected: false
+                            onClicked: { guideDlg.show(); guideDlg.raise(); guideDlg.requestActivate() }
                         }
 
                         // Expanded Unit Quick Navigator

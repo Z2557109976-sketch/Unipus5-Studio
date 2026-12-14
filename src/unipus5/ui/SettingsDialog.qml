@@ -483,6 +483,38 @@ ApplicationWindow {
 
                         SectionTitle { text: "大模型接口" }
 
+                        SettingRow {
+                            label: "服务商预设"
+                            hint: "选预设自动填入地址和模型，只需粘贴 API Key"
+                            SegmentedPill {
+                                items: [
+                                    { key: "zhipu", label: "智谱免费" },
+                                    { key: "siliconflow", label: "硅基流动" },
+                                    { key: "deepseek", label: "DeepSeek" },
+                                    { key: "custom", label: "自定义" }
+                                ]
+                                currentKey: {
+                                    var u = urlField.text.trim()
+                                    if (u.indexOf("open.bigmodel.cn") >= 0) return "zhipu"
+                                    if (u.indexOf("siliconflow.cn") >= 0) return "siliconflow"
+                                    if (u.indexOf("deepseek.com") >= 0) return "deepseek"
+                                    return "custom"
+                                }
+                                onPicked: function(k) {
+                                    if (k === "zhipu") {
+                                        urlField.text = "https://open.bigmodel.cn/api/paas/v4"
+                                        modelField.text = "glm-4-flash"
+                                    } else if (k === "siliconflow") {
+                                        urlField.text = "https://api.siliconflow.cn/v1"
+                                        modelField.text = "Qwen/Qwen2.5-7B-Instruct"
+                                    } else if (k === "deepseek") {
+                                        urlField.text = "https://api.deepseek.com"
+                                        modelField.text = "deepseek-chat"
+                                    }
+                                }
+                            }
+                        }
+
                         FormField {
                             label: "API Key"
                             SecretInputBox { id: keyField; text: String(dlg.cfg.api_key || ""); placeholderText: "OpenAI 兼容接口密钥（sk-...）" }

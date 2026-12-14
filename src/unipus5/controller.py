@@ -253,6 +253,26 @@ class StudioController(QObject):
             self._selected -= ungraded_ids
         self.stateChanged.emit()
 
+    @Slot(bool)
+    def setHideGuide(self, val: bool) -> None:
+        self.config.hide_guide = bool(val)
+        self.config.save(self.config_path)
+        self.stateChanged.emit()
+
+    @Slot(str, str)
+    def applyAiPreset(self, base_url: str, model: str) -> None:
+        self.config.base_url = (base_url or "").strip()
+        self.config.model = (model or "").strip()
+        self.config.save(self.config_path)
+        self._llm = AsyncLLMClient(self.config)
+        self._solver.llm = self._llm
+        self._solver.config = self.config
+        self._solver_v2.llm = self._llm
+        self._solver_v2.config = self.config
+        self._api_status = "未检测" if self.config.ai_ready else "未配置"
+        self._log(f"已填入免费模型预设：{self.config.model}（请粘贴 API Key 后保存）", "info")
+        self.stateChanged.emit()
+
     @Slot(str)
     def selectMode(self, mode: str) -> None:
         if self._busy:

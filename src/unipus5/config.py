@@ -38,6 +38,7 @@ class AppConfig:
     stt_api_key: str = ""
     stt_base_url: str = ""
     stt_model: str = "FunAudioLLM/SenseVoiceSmall"
+    hide_guide: bool = False
     debug: bool = False
 
     @property
@@ -69,6 +70,7 @@ class AppConfig:
         cfg.exclude_ungraded = bool(cfg.exclude_ungraded)
         cfg.mute_browser = bool(cfg.mute_browser)
         cfg.stt_enabled = bool(cfg.stt_enabled)
+        cfg.hide_guide = bool(cfg.hide_guide)
         cfg.debug = bool(cfg.debug)
         try:
             acc = int(cfg.target_accuracy if cfg.target_accuracy is not None else 100)
